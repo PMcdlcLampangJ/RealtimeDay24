@@ -381,7 +381,7 @@ footer .card{font-size:13px}
       <span>1.51 – 2.50</span><span>น้อย</span>
       <span>1.00 – 1.50</span><span>น้อยที่สุด</span>
     </div>
-    <p class="muted small" style="margin-top:10px"><b>ภาพรวมโครงการ:</b> ความพึงพอใจรวมคิดจากด้านการนำไปใช้และการบริหารโครงการ คำตอบแบบข้อความแปลงเป็นคะแนน (พึงพอใจมากที่สุด = 5 … น้อยที่สุด = 1) · ความรู้ก่อน–หลังแสดงแยกเป็นผลต่าง<br><b>รายวิชา:</b> ผลแต่ละวิชาคำนวณแยกกัน ไม่รวมผู้ตอบข้ามวิชา · ค่าเฉลี่ยรวมของวิชาไม่นับข้อ 1.1–1.2 (ความรู้ก่อน/หลัง)<br>หากผู้ตอบคนเดิมส่งซ้ำ จะนับเฉพาะคำตอบล่าสุด</p>
+    <p class="muted small" style="margin-top:10px"><b>ภาพรวมโครงการ:</b> ความพึงพอใจรวมคิดจากด้านการนำไปใช้และการบริหารโครงการ · ด้านการบริหารโครงการ แบบสอบถามใช้ “พึงพอใจมาก” เป็นระดับสูงสุด จึงแปลงเป็นคะแนนโดยเพิ่ม 1 ระดับ (มาก = 5 · ปานกลาง = 4 · น้อย = 3) · ความรู้ก่อน–หลังแสดงแยกเป็นผลต่าง<br><b>รายวิชา:</b> ผลแต่ละวิชาคำนวณแยกกัน ไม่รวมผู้ตอบข้ามวิชา · ค่าเฉลี่ยรวมของวิชาไม่นับข้อ 1.1–1.2 (ความรู้ก่อน/หลัง)<br>หากผู้ตอบคนเดิมส่งซ้ำ จะนับเฉพาะคำตอบล่าสุด</p>
   </div>
 </footer>
 
@@ -402,6 +402,8 @@ const CONFIG = {
   SUBTITLE: "ภาพรวมโครงการ และรายวิชา · 24 ธันวาคม 2569",
   // แปลงคำตอบแบบข้อความเป็นคะแนน
   TEXT_SCORE: { "มากที่สุด": 5, "มาก": 4, "ปานกลาง": 3, "น้อย": 2, "น้อยที่สุด": 1 },
+  // เพิ่มคะแนนเฉพาะด้าน: แบบสอบถามด้านนี้ไม่มีตัวเลือก "มากที่สุด" → มาก = 5, ปานกลาง = 4, น้อย = 3
+  SCORE_SHIFT: { "การบริหารโครงการ": 1 },
   REFRESH_SECONDS: 30,          // ดึงข้อมูลใหม่ทุกกี่วินาที
   DEDUPE_LATEST: true,          // คนเดิมส่งวิชาเดิมซ้ำ → นับครั้งล่าสุด
   SECTION_NAMES: {              // ชื่อด้านของคำถาม (ตามเลขหน้าข้อ)
@@ -454,6 +456,8 @@ function toScore(v) {
   const t = v.replace(/^(ความ)?พึงพอใจ\s*/, "").replace(/^(ระดับ)\s*/, "").trim();
   return CONFIG.TEXT_SCORE[t] ?? null;
 }
+// เพิ่มระดับคะแนนเฉพาะด้านที่กำหนดใน CONFIG.SCORE_SHIFT (สูงสุดไม่เกิน 5)
+const shiftScore = (v, sec) => v == null ? null : Math.min(5, v + (CONFIG.SCORE_SHIFT[sec] || 0));
 const statOf = vals => { const freq = [0, 0, 0, 0, 0, 0]; vals.forEach(v => freq[v]++); return { n: vals.length, freq, mean: mean(vals), sd: sd(vals) }; };
 
 function parseCSV(text) {
@@ -546,7 +550,7 @@ function buildProject(rows) {
     k, time: get(r, col.time), ts: parseTime(get(r, col.time)), id: get(r, col.id) || ("row-" + k),
     sex: get(r, col.sex), age: get(r, col.age), edu: get(r, col.edu), pos: get(r, col.pos), cmt: cleanCmt(get(r, col.cmt)),
     kb: pairs.map(p => toScore(get(r, p.b))), ka: pairs.map(p => toScore(get(r, p.a))),
-    sc: rates.map(it => toScore(get(r, it.idx)))
+    sc: rates.map(it => shiftScore(toScore(get(r, it.idx)), it.sec))
   })).filter(r => r.sc.some(v => v != null) || r.kb.some(v => v != null));
   if (CONFIG.DEDUPE_LATEST) { const mp = new Map(); recs.forEach(r => { const o = mp.get(r.id); if (!o || r.ts >= o.ts) mp.set(r.id, r); }); recs = [...mp.values()]; }
   recs.sort((a, b) => a.ts - b.ts || a.k - b.k);
@@ -668,9 +672,9 @@ function viewSubject(s, M) {
         ${gain != null ? `<div class="d ${gain > 0 ? "up" : "muted"}">${gain > 0 ? "▲" : gain < 0 ? "▼" : "•"} ${gain >= 0 ? "+" : ""}${f2(gain)}</div>` : ""}</div>
       <div class="kpi"><span class="ki">${icon("chat")}</span><div class="k">ข้อเสนอแนะ</div><div class="v">${nCmt} <small>ความเห็น</small></div></div>
     </div></div>`;
-  const tabs = [["items", "รายข้อ"], ["table", "ตาราง"], ["people", "รายคน", s.recs.length], ["demo", "ผู้ตอบ"], ["cmt", "ความเห็น", nCmt]];
+  const tabs = [["items", "รายข้อ"], ["table", "ตาราง"], ["people", "รายคน", s.recs.length], ["cmt", "ความเห็น", nCmt]];
   const tabHtml = `<div class="tabs">${tabs.map(([k, l, c]) => `<button class="tab ${state.tab === k ? "on" : ""}" data-t="${k}">${l}${c != null ? `<span class="cnt">${c}</span>` : ""}</button>`).join("")}</div>`;
-  const body = state.tab === "table" ? tabTable(s) : state.tab === "people" ? tabPeople(s, M) : state.tab === "demo" ? tabDemo(s) : state.tab === "cmt" ? tabCmt(s) : tabItems(s);
+  const body = state.tab === "table" ? tabTable(s) : state.tab === "people" ? tabPeople(s, M) : state.tab === "cmt" ? tabCmt(s) : tabItems(s);
   return head + tabHtml + body;
 }
 
